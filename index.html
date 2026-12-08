@@ -11,6 +11,8 @@ h1{margin:0}
 main{padding:20px}
 input,button{display:block;width:90%;max-width:320px;margin:10px auto;padding:12px;font-size:16px;box-sizing:border-box}
 button{background:#d32f2f;color:#fff;border:0;border-radius:6px}
+video{width:100%;max-width:480px;border-radius:8px;background:#000}
+.v{margin:20px auto;max-width:480px}
 </style>
 </head>
 <body>
@@ -25,14 +27,17 @@ button{background:#d32f2f;color:#fff;border:0;border-radius:6px}
 </div>
 <div id="welcome" style="display:none">
 <h2 id="hello"></h2>
+<input id="file" type="file" accept="video/*">
+<button onclick="upload()">ভিডিও আপলোড</button>
 <button onclick="logOut()">লগআউট</button>
 </div>
 <p id="msg"></p>
+<h2>সব ভিডিও</h2>
+<div id="list"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <script>
-const SUPABASE_URL = "https://rtemwttrgmyqhrxivnrf.supabase.co";
-const SUPABASE_KEY = "sb_publishable_DteM1gSLKUKe4ZtXBIu39w_5dh8y5EL";
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 function show(user){
@@ -51,7 +56,32 @@ async function logIn(){
   else{$("msg").textContent = ""; show(data.user)}
 }
 async function logOut(){await db.auth.signOut(); show(null)}
+async function upload(){
+  const f = $("file").files[0];
+  if(!f){$("msg").textContent = "আগে একটি ভিডিও বাছুন"; return}
+  if(f.size > 50*1024*1024){$("msg").textContent = "ভিডিও ৫০MB এর বেশি হতে পারবে না"; return}
+  $("msg").textContent = "আপলোড হচ্ছে...";
+  const ext = f.name.split(".").pop().toLowerCase();
+  const name = Date.now() + "." + ext;
+  const {error} = await db.storage.from("videos").upload(name, f, {contentType:f.type});
+  if(error){$("msg").textContent = "ত্রুটি: " + error.message}
+  else{$("msg").textContent = "আপলোড সফল!"; $("file").value = ""; loadVideos()}
+}
+async function loadVideos(){
+  const {data,error} = await db.storage.from("videos").list("", {limit:50, sortBy:{column:"created_at",order:"desc"}});
+  const el = $("list"); el.innerHTML = "";
+  if(error || !data || data.length === 0){el.textContent = "এখনো কোনো ভিডিও নেই"; return}
+  data.forEach(f => {
+    if(!f.name || f.name === ".emptyFolderPlaceholder") return;
+    const url = db.storage.from("videos").getPublicUrl(f.name).data.publicUrl;
+    const d = document.createElement("div"); d.className = "v";
+    const v = document.createElement("video");
+    v.controls = true; v.preload = "metadata"; v.src = url;
+    d.appendChild(v); el.appendChild(d);
+  });
+}
 db.auth.getSession().then(({data}) => show(data.session ? data.session.user : null));
+loadVideos();
 </script>
 </body>
 </html>
