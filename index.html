@@ -15,6 +15,11 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 .v{margin:20px auto;max-width:480px;background:#fff;padding:10px;border-radius:8px}
 .v h3{margin:5px 0}
 .v p{margin:5px 0;color:#666;font-size:14px}
+.v .lk{display:inline-block;width:auto;max-width:none;margin:8px 0;padding:8px 16px;background:#eee;color:#222}
+.v .cbox{text-align:left;margin-top:8px}
+.v .cbox p{color:#222;margin:6px 0;word-break:break-word}
+.v .cbox input{width:100%;max-width:none;margin:6px 0}
+.v .cbox button{width:100%;max-width:none;margin:6px 0}
 </style>
 </head>
 <body>
@@ -45,12 +50,13 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 let currentUser = null;
-let allVideos = [];
+let allVideos = [], allLikes = [], allComments = [];
 function show(user){
   currentUser = user;
   $("box").style.display = user ? "none" : "block";
   $("welcome").style.display = user ? "block" : "none";
   if(user) $("hello").textContent = "স্বাগতম, " + user.email;
+  render();
 }
 async function signUp(){
   const {data,error} = await db.auth.signUp({email:$("email").value,password:$("pass").value});
@@ -81,10 +87,34 @@ async function upload(){
   loadVideos();
 }
 async function loadVideos(){
-  const {data,error} = await db.from("videos").select("*").order("created_at",{ascending:false}).limit(100);
-  if(error){$("list").textContent = "ত্রুটি: " + error.message; return}
-  allVideos = data || [];
+  const v = await db.from("videos").select("*").order("created_at",{ascending:false}).limit(100);
+  if(v.error){$("list").textContent = "ত্রুটি: " + v.error.message; return}
+  const l = await db.from("likes").select("video_id,user_id");
+  const c = await db.from("comments").select("*").order("created_at",{ascending:true});
+  allVideos = v.data || [];
+  allLikes = l.data || [];
+  allComments = c.data || [];
   render();
+}
+async function toggleLike(videoId, liked){
+  if(!currentUser){$("msg").textContent = "লাইক দিতে আগে লগইন করুন"; return}
+  let res;
+  if(liked){
+    res = await db.from("likes").delete().eq("video_id", videoId).eq("user_id", currentUser.id);
+  } else {
+    res = await db.from("likes").insert({video_id: videoId});
+  }
+  if(res.error){$("msg").textContent = "ত্রুটি: " + res.error.message; return}
+  loadVideos();
+}
+async function addComment(videoId, text){
+  const body = text.trim();
+  if(!currentUser){$("msg").textContent = "কমেন্ট করতে আগে লগইন করুন"; return}
+  if(!body){$("msg").textContent = "আগে কমেন্ট লিখুন"; return}
+  const res = await db.from("comments").insert({video_id: videoId, body: body, user_email: currentUser.email});
+  if(res.error){$("msg").textContent = "ত্রুটি: " + res.error.message; return}
+  $("msg").textContent = "";
+  loadVideos();
 }
 function render(){
   const q = $("q").value.trim().toLowerCase();
@@ -98,7 +128,38 @@ function render(){
     const v = document.createElement("video");
     v.controls = true; v.preload = "metadata"; v.src = url;
     const p = document.createElement("p"); p.textContent = "আপলোড করেছেন: " + (row.user_email || "অজানা");
-    d.appendChild(h); d.appendChild(v); d.appendChild(p); el.appendChild(d);
+    const likes = allLikes.filter(x => x.video_id === row.id);
+    const liked = !!currentUser && likes.some(x => x.user_id === currentUser.id);
+    const lb = document.createElement("button");
+    lb.className = "lk";
+    lb.textContent = (liked ? "❤️ " : "🤍 ") + likes.length + " লাইক";
+    lb.onclick = () => toggleLike(row.id, liked);
+    const cb = document.createElement("div"); cb.className = "cbox";
+    const comments = allComments.filter(x => x.video_id === row.id);
+    const ch = document.createElement("p"); ch.textContent = "কমেন্ট (" + comments.length + ")";
+    cb.appendChild(ch);
+    comments.forEach(cm => {
+      const cp = document.createElement("p");
+      const who = document.createElement("b");
+      who.textContent = (cm.user_email || "অজানা") + ": ";
+      cp.appendChild(who);
+      cp.appendChild(document.createTextNode(cm.body));
+      cb.appendChild(cp);
+    });
+    if(currentUser){
+      const ci = document.createElement("input");
+      ci.type = "text"; ci.placeholder = "কমেন্ট লিখুন...";
+      const cbtn = document.createElement("button");
+      cbtn.textContent = "কমেন্ট করুন";
+      cbtn.onclick = () => addComment(row.id, ci.value);
+      cb.appendChild(ci); cb.appendChild(cbtn);
+    } else {
+      const lg = document.createElement("p");
+      lg.textContent = "কমেন্ট করতে লগইন করুন";
+      cb.appendChild(lg);
+    }
+    d.appendChild(h); d.appendChild(v); d.appendChild(p); d.appendChild(lb); d.appendChild(cb);
+    el.appendChild(d);
   });
 }
 db.auth.getSession().then(({data}) => show(data.session ? data.session.user : null));
