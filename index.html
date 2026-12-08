@@ -9,13 +9,16 @@ body{font-family:sans-serif;margin:0;background:#f5f5f5;text-align:center}
 header{background:#d32f2f;color:#fff;padding:20px}
 h1{margin:0}
 main{padding:20px}
-input,button{display:block;width:90%;max-width:320px;margin:10px auto;padding:12px;font-size:16px;box-sizing:border-box}
+input,button,select{display:block;width:90%;max-width:320px;margin:10px auto;padding:12px;font-size:16px;box-sizing:border-box}
 button{background:#d32f2f;color:#fff;border:0;border-radius:6px}
 video{width:100%;max-width:480px;border-radius:8px;background:#000}
 .v{margin:20px auto;max-width:480px;background:#fff;padding:10px;border-radius:8px}
 .v h3{margin:5px 0}
 .v p{margin:5px 0;color:#666;font-size:14px}
-.v .lk{display:inline-block;width:auto;max-width:none;margin:8px 0;padding:8px 16px;background:#eee;color:#222}
+.v .lk{display:inline-block;width:auto;max-width:none;margin:8px 4px;padding:8px 16px;background:#eee;color:#222}
+.v .rp{display:inline-block;width:auto;max-width:none;margin:8px 4px;padding:8px 16px;background:#fff3e0;color:#b45309}
+.v .rbox{text-align:left;background:#fff8f0;padding:8px;border-radius:6px;margin:6px 0}
+.v .rbox select,.v .rbox button{width:100%;max-width:none;margin:6px 0}
 .v .cbox{text-align:left;margin-top:8px}
 .v .cbox p{color:#222;margin:6px 0;word-break:break-word}
 .v .cbox input{width:100%;max-width:none;margin:6px 0}
@@ -51,6 +54,8 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 let currentUser = null;
 let allVideos = [], allLikes = [], allComments = [];
+let openReport = null;
+const REASONS = ["অশ্লীল বা আপত্তিকর কনটেন্ট","সহিংসতা বা ঘৃণা ছড়ানো","কপিরাইট লঙ্ঘন","প্রতারণা বা স্প্যাম","অন্য কারণ"];
 function show(user){
   currentUser = user;
   $("box").style.display = user ? "none" : "block";
@@ -116,6 +121,17 @@ async function addComment(videoId, text){
   $("msg").textContent = "";
   loadVideos();
 }
+async function sendReport(videoId, reason){
+  if(!currentUser){$("msg").textContent = "রিপোর্ট করতে আগে লগইন করুন"; return}
+  const res = await db.from("reports").insert({video_id: videoId, reason: reason});
+  if(res.error){
+    $("msg").textContent = res.error.code === "23505" ? "আপনি এই ভিডিও আগেই রিপোর্ট করেছেন" : "ত্রুটি: " + res.error.message;
+    return;
+  }
+  openReport = null;
+  $("msg").textContent = "রিপোর্ট জমা হয়েছে। ধন্যবাদ!";
+  render();
+}
 function render(){
   const q = $("q").value.trim().toLowerCase();
   const el = $("list"); el.innerHTML = "";
@@ -134,6 +150,25 @@ function render(){
     lb.className = "lk";
     lb.textContent = (liked ? "❤️ " : "🤍 ") + likes.length + " লাইক";
     lb.onclick = () => toggleLike(row.id, liked);
+    const rb = document.createElement("button");
+    rb.className = "rp";
+    rb.textContent = "🚩 রিপোর্ট";
+    rb.onclick = () => {
+      if(!currentUser){$("msg").textContent = "রিপোর্ট করতে আগে লগইন করুন"; return}
+      openReport = (openReport === row.id) ? null : row.id;
+      render();
+    };
+    d.appendChild(h); d.appendChild(v); d.appendChild(p); d.appendChild(lb); d.appendChild(rb);
+    if(openReport === row.id){
+      const rbx = document.createElement("div"); rbx.className = "rbox";
+      const sel = document.createElement("select");
+      REASONS.forEach(r => {const o = document.createElement("option"); o.value = r; o.textContent = r; sel.appendChild(o)});
+      const sb = document.createElement("button");
+      sb.textContent = "রিপোর্ট জমা দিন";
+      sb.onclick = () => sendReport(row.id, sel.value);
+      rbx.appendChild(sel); rbx.appendChild(sb);
+      d.appendChild(rbx);
+    }
     const cb = document.createElement("div"); cb.className = "cbox";
     const comments = allComments.filter(x => x.video_id === row.id);
     const ch = document.createElement("p"); ch.textContent = "কমেন্ট (" + comments.length + ")";
@@ -158,7 +193,7 @@ function render(){
       lg.textContent = "কমেন্ট করতে লগইন করুন";
       cb.appendChild(lg);
     }
-    d.appendChild(h); d.appendChild(v); d.appendChild(p); d.appendChild(lb); d.appendChild(cb);
+    d.appendChild(cb);
     el.appendChild(d);
   });
 }
