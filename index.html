@@ -36,6 +36,7 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 </div>
 <p id="msg"></p>
 <h2>সব ভিডিও</h2>
+<input id="q" type="search" placeholder="ভিডিও খুঁজুন..." oninput="render()">
 <div id="list"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -44,6 +45,7 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 let currentUser = null;
+let allVideos = [];
 function show(user){
   currentUser = user;
   $("box").style.display = user ? "none" : "block";
@@ -79,11 +81,17 @@ async function upload(){
   loadVideos();
 }
 async function loadVideos(){
-  const {data,error} = await db.from("videos").select("*").order("created_at",{ascending:false}).limit(50);
+  const {data,error} = await db.from("videos").select("*").order("created_at",{ascending:false}).limit(100);
+  if(error){$("list").textContent = "ত্রুটি: " + error.message; return}
+  allVideos = data || [];
+  render();
+}
+function render(){
+  const q = $("q").value.trim().toLowerCase();
   const el = $("list"); el.innerHTML = "";
-  if(error){el.textContent = "ত্রুটি: " + error.message; return}
-  if(!data || data.length === 0){el.textContent = "এখনো কোনো ভিডিও নেই"; return}
-  data.forEach(row => {
+  const items = allVideos.filter(r => r.title.toLowerCase().includes(q));
+  if(items.length === 0){el.textContent = q ? "কোনো ভিডিও পাওয়া যায়নি" : "এখনো কোনো ভিডিও নেই"; return}
+  items.forEach(row => {
     const url = db.storage.from("videos").getPublicUrl(row.file_name).data.publicUrl;
     const d = document.createElement("div"); d.className = "v";
     const h = document.createElement("h3"); h.textContent = row.title;
