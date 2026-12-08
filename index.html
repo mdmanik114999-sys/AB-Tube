@@ -12,7 +12,9 @@ main{padding:20px}
 input,button{display:block;width:90%;max-width:320px;margin:10px auto;padding:12px;font-size:16px;box-sizing:border-box}
 button{background:#d32f2f;color:#fff;border:0;border-radius:6px}
 video{width:100%;max-width:480px;border-radius:8px;background:#000}
-.v{margin:20px auto;max-width:480px}
+.v{margin:20px auto;max-width:480px;background:#fff;padding:10px;border-radius:8px}
+.v h3{margin:5px 0}
+.v p{margin:5px 0;color:#666;font-size:14px}
 </style>
 </head>
 <body>
@@ -27,6 +29,7 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 </div>
 <div id="welcome" style="display:none">
 <h2 id="hello"></h2>
+<input id="title" type="text" placeholder="ভিডিওর শিরোনাম">
 <input id="file" type="file" accept="video/*">
 <button onclick="upload()">ভিডিও আপলোড</button>
 <button onclick="logOut()">লগআউট</button>
@@ -40,7 +43,9 @@ video{width:100%;max-width:480px;border-radius:8px;background:#000}
 <script>
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
+let currentUser = null;
 function show(user){
+  currentUser = user;
   $("box").style.display = user ? "none" : "block";
   $("welcome").style.display = user ? "block" : "none";
   if(user) $("hello").textContent = "স্বাগতম, " + user.email;
@@ -57,27 +62,35 @@ async function logIn(){
 }
 async function logOut(){await db.auth.signOut(); show(null)}
 async function upload(){
+  const title = $("title").value.trim();
   const f = $("file").files[0];
+  if(!title){$("msg").textContent = "আগে শিরোনাম লিখুন"; return}
   if(!f){$("msg").textContent = "আগে একটি ভিডিও বাছুন"; return}
   if(f.size > 50*1024*1024){$("msg").textContent = "ভিডিও ৫০MB এর বেশি হতে পারবে না"; return}
   $("msg").textContent = "আপলোড হচ্ছে...";
   const ext = f.name.split(".").pop().toLowerCase();
   const name = Date.now() + "." + ext;
-  const {error} = await db.storage.from("videos").upload(name, f, {contentType:f.type});
-  if(error){$("msg").textContent = "ত্রুটি: " + error.message}
-  else{$("msg").textContent = "আপলোড সফল!"; $("file").value = ""; loadVideos()}
+  const up = await db.storage.from("videos").upload(name, f, {contentType:f.type});
+  if(up.error){$("msg").textContent = "ত্রুটি: " + up.error.message; return}
+  const ins = await db.from("videos").insert({title:title, file_name:name, user_email:currentUser.email});
+  if(ins.error){$("msg").textContent = "ত্রুটি: " + ins.error.message; return}
+  $("msg").textContent = "আপলোড সফল!";
+  $("file").value = ""; $("title").value = "";
+  loadVideos();
 }
 async function loadVideos(){
-  const {data,error} = await db.storage.from("videos").list("", {limit:50, sortBy:{column:"created_at",order:"desc"}});
+  const {data,error} = await db.from("videos").select("*").order("created_at",{ascending:false}).limit(50);
   const el = $("list"); el.innerHTML = "";
-  if(error || !data || data.length === 0){el.textContent = "এখনো কোনো ভিডিও নেই"; return}
-  data.forEach(f => {
-    if(!f.name || f.name === ".emptyFolderPlaceholder") return;
-    const url = db.storage.from("videos").getPublicUrl(f.name).data.publicUrl;
+  if(error){el.textContent = "ত্রুটি: " + error.message; return}
+  if(!data || data.length === 0){el.textContent = "এখনো কোনো ভিডিও নেই"; return}
+  data.forEach(row => {
+    const url = db.storage.from("videos").getPublicUrl(row.file_name).data.publicUrl;
     const d = document.createElement("div"); d.className = "v";
+    const h = document.createElement("h3"); h.textContent = row.title;
     const v = document.createElement("video");
     v.controls = true; v.preload = "metadata"; v.src = url;
-    d.appendChild(v); el.appendChild(d);
+    const p = document.createElement("p"); p.textContent = "আপলোড করেছেন: " + (row.user_email || "অজানা");
+    d.appendChild(h); d.appendChild(v); d.appendChild(p); el.appendChild(d);
   });
 }
 db.auth.getSession().then(({data}) => show(data.session ? data.session.user : null));
